@@ -12,7 +12,8 @@ export default function contribute(server: PluginServerContext) {
   server.registerSettings(readState); // the document must be registered here before the client can read or save it
   server.handle(listLog, ({ limit, before }) => readNewest(limit, before));
   server.handle(unreadLog, async ({ seenAt }) => ({ count: unreadCount((await readNewest(UNREAD_CAP)).entries, seenAt) }));
-  server.before("agent.create", ({ request }) => ({
+  // workspaceId is read-only input: returning it makes older hosts reject the result as an unrecognized key.
+  server.before("agent.create", ({ request: { workspaceId: _workspaceId, ...request } }) => ({
     ...request,
     config: {
       ...request.config,
