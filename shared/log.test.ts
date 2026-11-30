@@ -10,6 +10,13 @@ test("newest first, limited, bad lines skipped", () => {
   assert.deepEqual(parseNewest(raw, 10).map((e) => e.message), ["c", "b", "a"]);
 });
 
+test("before skips entries that are not older", () => {
+  const e = (at: string, message: string) => JSON.stringify({ at, level: "info", message });
+  const raw = [e("2026-10-20T01:00:00Z", "a"), e("2026-10-20T02:00:00Z", "b"), e("2026-10-20T03:00:00Z", "c")].join("\n");
+  assert.deepEqual(parseNewest(raw, 10, "2026-10-20T03:00:00Z").map((x) => x.message), ["b", "a"]);
+  assert.deepEqual(parseNewest(raw, 1, "2026-10-20T03:00:00Z").map((x) => x.message), ["b"]);
+});
+
 test("unread counts entries newer than seenAt", () => {
   const e = (at: string) => ({ at, level: "info" as const, message: "m" });
   const all = [e("2026-10-20T03:00:00Z"), e("2026-10-20T02:00:00Z"), e("2026-10-20T01:00:00Z")];

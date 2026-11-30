@@ -1,7 +1,7 @@
 // The plugin subprocess has no path to its own files, so the stdio MCP script ships as a string
 // and is written to disk at startup (see index.server.ts). No backticks or `${` allowed inside.
 export const MCP_SOURCE = String.raw`// Stdio MCP server, spawned per agent session. Zero dependencies: plain JSON-RPC over newline-delimited stdin/stdout.
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -30,7 +30,10 @@ const readTool = {
     "Read the latest entries of the user's Log, newest first. Each entry has an id (use it with delete_log), time, level, title and message.",
   inputSchema: {
     type: "object",
-    properties: { limit: { type: "integer", minimum: 1, maximum: 100, description: "How many entries. Defaults to 10." } },
+    properties: {
+      limit: { type: "integer", minimum: 1, maximum: 100, description: "How many entries. Defaults to 10." },
+      before: { type: "string", description: "An entry id from an earlier read_log; returns only older entries (next page)." },
+    },
   },
 };
 
@@ -64,10 +67,49 @@ function readAll() {
   });
 }
 
+// Reads only the tail of the file: starts at 64 KB and doubles until the page (plus one entry, to know if more exist) is found.
+function readTail(limit, before) {
+  let fd;
+  try {
+    fd = openSync(file, "r");
+  } catch (e) {
+    if (e.code === "ENOENT") return { entries: [], hasMore: false };
+    throw e;
+  }
+  try {
+    const size = fstatSync(fd).size;
+    for (let span = 65536; ; span *= 2) {
+      const start = Math.max(0, size - span);
+      const buf = Buffer.alloc(size - start);
+      readSync(fd, buf, 0, buf.length, start);
+      let raw = buf.toString("utf8");
+      if (start > 0) {
+        const nl = raw.indexOf("\n"); // the first line is probably cut off
+        raw = nl === -1 ? "" : raw.slice(nl + 1);
+      }
+      const found = [];
+      const lines = raw.split("\n");
+      for (let i = lines.length - 1; i >= 0 && found.length <= limit; i--) {
+        try {
+          const e = JSON.parse(lines[i]);
+          if (typeof e.at === "string" && typeof e.message === "string" && (before === undefined || e.at < before)) found.push(e);
+        } catch {}
+      }
+      if (found.length > limit || start === 0) return { entries: found.slice(0, limit), hasMore: found.length > limit };
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function read(args) {
   const limit = Number.isInteger(args?.limit) ? Math.min(Math.max(args.limit, 1), 100) : 10;
-  const entries = readAll().slice(-limit).reverse().map(({ entry: e }) => ({ id: e.at, level: e.level, title: e.title, message: e.message }));
-  return text(entries.length ? JSON.stringify(entries, null, 1) : "The log is empty.");
+  const { entries, hasMore } = readTail(limit, typeof args?.before === "string" ? args.before : undefined);
+  if (!entries.length) return text(args?.before ? "No older entries." : "The log is empty.");
+  const out = entries.map((e) => ({ id: e.at, level: e.level, title: e.title, message: e.message }));
+  const res = text(JSON.stringify(out, null, 1));
+  if (hasMore) res.content.push({ type: "text", text: "More entries exist: call read_log again with before=" + out.at(-1).id });
+  return res;
 }
 
 // shortcut: rewrite via temp file + rename; an entry appended by another agent during the rewrite can be lost. Fine for a personal log.

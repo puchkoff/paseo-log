@@ -3,14 +3,15 @@ import { dirname } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { MCP_SOURCE } from "./server/mcp-source.ts";
 import { LOG_FILE, MCP_FILE, readNewest } from "./server/store.ts";
-import { listLog, readState } from "./shared/log.ts";
+import { UNREAD_CAP, listLog, readState, unreadCount, unreadLog } from "./shared/log.ts";
 
 // Every new agent gets a `log` tool (mcp__log__log) that appends to LOG_FILE; the Log screen reads it back.
 export default function contribute(server: PluginServerContext) {
   mkdirSync(dirname(MCP_FILE), { recursive: true });
   writeFileSync(MCP_FILE, MCP_SOURCE); // rewritten on every load, so a plugin update reaches new agents
   server.registerSettings(readState); // the document must be registered here before the client can read or save it
-  server.handle(listLog, async ({ limit }) => ({ entries: await readNewest(limit) }));
+  server.handle(listLog, ({ limit, before }) => readNewest(limit, before));
+  server.handle(unreadLog, async ({ seenAt }) => ({ count: unreadCount((await readNewest(UNREAD_CAP)).entries, seenAt) }));
   server.before("agent.create", ({ request }) => ({
     ...request,
     config: {

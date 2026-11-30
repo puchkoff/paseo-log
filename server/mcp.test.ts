@@ -46,3 +46,20 @@ test("mcp script reads newest first and deletes by id", () => {
   assert.equal(r[2].isError, true);
   assert.deepEqual(JSON.parse(r[3].content[0].text).map((x: { message: string }) => x.message), ["c", "a"]);
 });
+
+test("read_log pages with before and reports when more exist", () => {
+  const dir = mkdtempSync(join(tmpdir(), "paseo-log-"));
+  const script = join(dir, "mcp.mjs");
+  const file = join(dir, "log.jsonl");
+  writeFileSync(script, MCP_SOURCE);
+  const at = (n: number) => `2026-01-01T00:00:${String(n).padStart(2, "0")}.000Z`;
+  const pad = "x".repeat(2000); // 100 entries ~ 200 KB, more than the first 64 KB read
+  writeFileSync(file, Array.from({ length: 100 }, (_, i) => JSON.stringify({ at: at(i), level: "info", message: `m${i}${pad}` })).join("\n") + "\n");
+  const call = (args: object, id: number) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "read_log", arguments: args } });
+  const run = (msgs: object[]) => spawnSync(process.execPath, [script], { input: msgs.map((m) => JSON.stringify(m)).join("\n"), env: { ...process.env, PASEO_LOG_FILE: file }, encoding: "utf8" }).stdout.trim().split("\n").map((l) => (JSON.parse(l).result.content as { text: string }[]).map((c) => c.text).join("\n"));
+  const [first, second, last] = run([call({ limit: 5 }, 1), call({ limit: 5, before: at(95) }, 2), call({ limit: 5, before: at(0) }, 3)]);
+  assert.ok(first.includes(`"id": "${at(99)}"`) && first.includes(`"id": "${at(95)}"`) && !first.includes(`"id": "${at(94)}"`));
+  assert.ok(first.includes(`before=${at(95)}`));
+  assert.ok(second.includes(`"id": "${at(94)}"`) && second.includes(`"id": "${at(90)}"`));
+  assert.equal(last, "No older entries.");
+});

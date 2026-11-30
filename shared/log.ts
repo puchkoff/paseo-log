@@ -13,21 +13,32 @@ export const entrySchema = z.object({
 });
 export type Entry = z.infer<typeof entrySchema>;
 
+export const PAGE_SIZE = 50;
+
+// One page, newest first. `before` is the `at` of the oldest entry already loaded; only older entries are returned.
 export const listLog = defineRpc({
   name: "log.list",
-  input: z.object({ limit: z.number().int().min(1).max(1000).default(200) }),
-  output: z.object({ entries: z.array(entrySchema) }),
+  input: z.object({ limit: z.number().int().min(1).max(200).default(PAGE_SIZE), before: z.string().optional() }),
+  output: z.object({ entries: z.array(entrySchema), hasMore: z.boolean() }),
 });
 
-// Newest first. Lines that are not valid entries (torn write, hand edit) are skipped.
-export function parseNewest(jsonl: string, limit: number): Entry[] {
+// Capped at UNREAD_CAP so the sidebar badge never needs more than the tail of the file.
+export const UNREAD_CAP = 100;
+export const unreadLog = defineRpc({
+  name: "log.unread",
+  input: z.object({ seenAt: z.string() }),
+  output: z.object({ count: z.number().int() }),
+});
+
+// Newest first, only entries with `at` < `before`. Lines that are not valid entries (torn write, hand edit) are skipped.
+export function parseNewest(jsonl: string, limit: number, before?: string): Entry[] {
   const out: Entry[] = [];
   const lines = jsonl.split("\n");
   for (let i = lines.length - 1; i >= 0 && out.length < limit; i--) {
     if (!lines[i]) continue;
     try {
       const r = entrySchema.safeParse(JSON.parse(lines[i]));
-      if (r.success) out.push(r.data);
+      if (r.success && (before === undefined || r.data.at < before)) out.push(r.data);
     } catch {}
   }
   return out;
