@@ -5,6 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type Entry, PAGE_SIZE, listLog, readState, unreadLog } from "../shared/log.ts";
+import { entryTitle } from "../shared/markdown.ts";
+import { Markdown } from "./markdown.tsx";
 
 const FS = { title: 29, body: 19, small: 17, tiny: 15 };
 
@@ -77,25 +79,33 @@ export function LogScreen({ theme, layout, host, navigation }: PluginScreenProps
       void read.save({ seenAt: newest }, read.revision);
     }
   }, [newest, read.status, read.status === "ready" ? read.values.seenAt : "", read.saving]);
+  // Cards start folded to their title; the body opens on tap. Keyed by entry time, so polling keeps the state.
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const toggle = (at: string) => setOpen((o) => { const n = new Set(o); n.has(at) ? n.delete(at) : n.add(at); return n; });
   const color = { info: c.accent, success: c.statusSuccess, warning: c.statusWarning, error: c.statusDanger } as const;
 
   const card = (e: Entry, i: number) => {
     const fresh = openedSeen.current !== null && e.at > openedSeen.current;
     return (
-    <View key={`${e.at}-${i}`} style={{ backgroundColor: c.surface1, borderColor: c.border, borderWidth: 1, borderLeftColor: color[e.level], borderLeftWidth: 4, borderRadius: 10, padding: 14, gap: 6 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        {fresh ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: c.accent }} accessibilityLabel="New" /> : null}
-        {e.title ? <Text style={{ color: c.foreground, fontSize: FS.body, fontWeight: "600", flexShrink: 1 }}>{e.title}</Text> : null}
-        <Text style={{ color: c.foregroundMuted, fontSize: FS.tiny, flex: 1 }} numberOfLines={1}>
-          {[e.cwd?.split("/").slice(-2).join("/"), ago(e.at)].filter(Boolean).join(" · ")}
-        </Text>
+    <View key={`${e.at}-${i}`} style={{ backgroundColor: c.surface1, borderColor: c.border, borderWidth: 1, borderLeftColor: color[e.level], borderLeftWidth: 4, borderRadius: 10, padding: 14, gap: 10 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open.has(e.at) }} onPress={() => toggle(e.at)} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={{ color: c.foregroundMuted, fontSize: FS.small, width: 14 }}>{open.has(e.at) ? "▾" : "▸"}</Text>
+          {fresh ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: c.accent }} accessibilityLabel="New" /> : null}
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: c.foreground, fontSize: FS.body, fontWeight: "600" }} numberOfLines={open.has(e.at) ? undefined : 1}>{entryTitle(e)}</Text>
+            <Text style={{ color: c.foregroundMuted, fontSize: FS.tiny }} numberOfLines={1}>
+              {[e.cwd?.split("/").slice(-2).join("/"), ago(e.at)].filter(Boolean).join(" · ")}
+            </Text>
+          </View>
+        </Pressable>
         {e.agentId && navigation ? (
           <Pressable accessibilityRole="button" accessibilityLabel="Open agent" onPress={() => navigation.openAgent({ agentId: e.agentId!, serverId: host.id })}>
             <Text style={{ color: c.accent, fontSize: FS.tiny }}>Open agent</Text>
           </Pressable>
         ) : null}
       </View>
-      <Text selectable style={{ color: c.foreground, fontSize: FS.small }}>{e.message}</Text>
+      {open.has(e.at) ? <Markdown source={e.message} colors={c} fontSize={FS.small} /> : null}
     </View>
     );
   };

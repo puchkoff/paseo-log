@@ -12,22 +12,23 @@ const writeTool = {
   name: "log",
   description:
     "Write a message to the user's Log screen in Paseo. Use it for things the user should read later: " +
-    "a finished result, a decision that needs them, a blocker, a surprise. Newest entries show on top.",
+    "a finished result, a decision that needs them, a blocker, a surprise. Each entry is a title plus a Markdown body; " +
+    "the user sees the title list and opens an entry to read its body. Newest entries show on top.",
   inputSchema: {
     type: "object",
     properties: {
-      message: { type: "string", description: "The message. Plain text, may be multi-line." },
-      title: { type: "string", description: "Optional short headline." },
+      title: { type: "string", description: "Short headline, one line. Shown as the entry's clickable title." },
+      message: { type: "string", description: "The full text, in Markdown (headings, lists, **bold**, code, links). Shown when the user opens the entry." },
       level: { type: "string", enum: LEVELS, description: "Defaults to info." },
     },
-    required: ["message"],
+    required: ["title", "message"],
   },
 };
 
 const readTool = {
   name: "read_log",
   description:
-    "Read the latest entries of the user's Log, newest first. Each entry has an id (use it with delete_log), time, level, title and message.",
+    "Read the latest entries of the user's Log, newest first. Each entry has an id (use it with delete_log), time, level, title and message (Markdown).",
   inputSchema: {
     type: "object",
     properties: {
@@ -130,11 +131,13 @@ function remove(args) {
 
 function write(args) {
   const message = typeof args?.message === "string" ? args.message.trim() : "";
-  if (!message) return { isError: true, content: [{ type: "text", text: "message is required" }] };
+  const title = typeof args?.title === "string" ? args.title.trim().split("\n")[0].trim() : "";
+  if (!title) return text("title is required", true);
+  if (!message) return text("message is required", true);
   const entry = {
     at: new Date().toISOString(),
     level: LEVELS.includes(args.level) ? args.level : "info",
-    title: typeof args.title === "string" && args.title.trim() ? args.title.trim() : undefined,
+    title,
     message,
     agentId: process.env.PASEO_AGENT_ID || undefined,
     cwd: process.env.PASEO_AGENT_CWD || process.cwd(),

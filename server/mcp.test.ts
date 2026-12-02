@@ -14,7 +14,7 @@ test("mcp script lists the tool and appends a valid entry", () => {
   writeFileSync(script, MCP_SOURCE);
   const input = [
     { jsonrpc: "2.0", id: 1, method: "tools/list" },
-    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "log", arguments: { message: "hi", level: "warning" } } },
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "log", arguments: { title: "T", message: "hi", level: "warning" } } },
     { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "log", arguments: {} } },
   ].map((m) => JSON.stringify(m)).join("\n");
   const out = spawnSync(process.execPath, [script], { input, env: { ...process.env, PASEO_LOG_FILE: file }, encoding: "utf8" });
